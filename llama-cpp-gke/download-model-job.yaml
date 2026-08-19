@@ -1,0 +1,42 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: download-gemma-model
+  namespace: llamacpp
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      serviceAccountName: $K8S_KSA_MODEL_COPY_JOB
+      restartPolicy: OnFailure
+      containers:
+      - name: downloader
+        image: google/cloud-sdk:slim
+        env:
+        - name: HF_REPO
+          value: $HF_REPO
+        - name: HF_FILE
+          value: $HF_FILE
+        - name: GCS_BUCKET
+          value: $GCS_BUCKET
+        command:
+        - /bin/bash
+        - -euo
+        - pipefail
+        - -c
+        - |
+          if gcloud storage ls "gs://${GCS_BUCKET}/${HF_FILE}" >/dev/null 2>&1; then
+            echo "Model already exists at gs://${GCS_BUCKET}/${HF_FILE}, skipping."
+            exit 0
+          fi
+
+          curl -fL --retry 5 --retry-delay 5 \
+            "https://huggingface.co/${HF_REPO}/resolve/main/${HF_FILE}" \
+            | gcloud storage cp - "gs://${GCS_BUCKET}/${HF_FILE}"
+        resources:
+          requests:
+            cpu: "2"
+            memory: "4Gi"
+          limits:
+            cpu: "4"
+            memory: "8Gi"

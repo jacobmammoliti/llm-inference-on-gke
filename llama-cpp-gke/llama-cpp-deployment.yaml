@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llamacpp-server
+  namespace: llamacpp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: llamacpp-server
+  template:
+    metadata:
+      labels:
+        app: llamacpp-server
+      annotations:
+        gke-gcsfuse/volumes: "true"
+        gke-gcsfuse/cpu-limit: "0"
+        gke-gcsfuse/memory-limit: "0"
+        gke-gcsfuse/ephemeral-storage-limit: "0"
+    spec:
+      serviceAccountName: $K8S_KSA_LLAMACPP
+      nodeSelector:
+        cloud.google.com/gke-accelerator: nvidia-l4
+        cloud.google.com/gke-accelerator-count: "1"
+      containers:
+      - name: llama-server
+        image: ghcr.io/ggml-org/llama.cpp:server-cuda
+        env:
+        - name: LD_LIBRARY_PATH
+          value: "/usr/local/nvidia/lib64:/usr/local/cuda/lib64"
+        args:
+        - "--model"
+        - "/models/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf"
+        - "--host"
+        - "0.0.0.0"
+        - "--port"
+        - "8080"
+        - "--n-gpu-layers"
+        - "999"
+        - "--ctx-size"
+        - "8192"
+        ports:
+        - containerPort: 8080
+        volumeMounts:
+        - name: model-storage
+          mountPath: /models
+          readOnly: true
+        - name: dshm
+          mountPath: /dev/shm
+        resources:
+          requests:
+            cpu: "8"
+            memory: "24Gi"
+            ephemeral-storage: "20Gi"
+            nvidia.com/gpu: "1"
+          limits:
+            cpu: "8"
+            memory: "24Gi"
+            ephemeral-storage: "20Gi"
+            nvidia.com/gpu: "1"
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 60
+          periodSeconds: 20
+      volumes:
+      - name: model-storage
+        csi:
+          driver: gcsfuse.csi.storage.gke.io
+          readOnly: true
+          volumeAttributes:
+            bucketName: $GCS_BUCKET
+            mountOptions: "implicit-dirs,file-cache:max-size-mb:-1,file-cache:cache-file-for-range-read:true,metadata-cache:ttl-secs:-1,metadata-cache:stat-cache-max-size-mb:-1,metadata-cache:type-cache-max-size-mb:-1"
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 2Gi

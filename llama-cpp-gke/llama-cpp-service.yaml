@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: llamacpp-server
+  namespace: llamacpp
+spec:
+  type: ClusterIP
+  selector:
+    app: llamacpp-server
+  ports:
+  - name: http
+    port: 8080
+    targetPort: 8080
+    protocol: TCP
